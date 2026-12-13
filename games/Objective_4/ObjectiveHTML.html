@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Objective 4</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap" rel="stylesheet">
+  <script src="node_modules/sql.js/dist/sql-wasm.js"></script>
+  <script src="ObjectiveCode_4.js" defer></script>
+  <style>
+	body {
+		margin: 0;
+		padding: 0;
+		overflow: hidden;
+		display: flex;
+		height: 100vh;
+	}
+
+	.left-panel {
+		flex: 4; /* Adjust the ratio for the left side width */
+		background-color: black;
+		box-sizing: border-box;
+		position: relative; /* the bubbles and lines are placed inside it */
+		overflow: hidden;
+		user-select: none;
+		isolation: isolate;   /* the scenes (z-index -1) stay above its background, below the lines */
+	}
+	/* --- Background scenes (see setScene, sceneOf): each a base gradient plus two moving layers --- */
+	.scenes {
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		pointer-events: none;
+		overflow: hidden;
+	}
+	.scenes::after {   /* darker towards the bottom, where the rays fade */
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(180deg, transparent 45%, rgba(0, 0, 0, 0.55));
+	}
+	.scene {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		transition: opacity 0.8s ease;   /* the crossfade; a zoom drives the scene itself (drawZoomScene) */
+	}
+	.scene.sceneFaint { opacity: 0; }
+	.scene::before,
+	.scene::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+	}
+	/* star tiles, reused by the space scenes */
+	.scene-space::before,
+	.scene-galaxy::before,
+	.scene-nebula::before,
+	.scene-disk::before,
+	.scene-blackhole::before {
+		inset: -300px 0 0 0;
+		background:
+		  radial-gradient(1px 1px at 20px 30px, #fff, transparent),
+		  radial-gradient(1px 1px at 140px 90px, #fff, transparent),
+		  radial-gradient(1.5px 1.5px at 230px 210px, #fff, transparent),
+		  radial-gradient(1px 1px at 80px 250px, #dfe8ff, transparent),
+		  radial-gradient(1.5px 1.5px at 270px 40px, #ffeedd, transparent);
+		background-size: 300px 300px;
+		animation: sceneDrift 140s linear infinite, sceneTwinkle 6s ease-in-out infinite alternate;
+	}
+	@keyframes sceneDrift   { to { transform: translateY(300px); } }   /* one tile: seamless */
+	@keyframes sceneRise    { to { transform: translateY(-200px); } }
+	@keyframes sceneFall    { to { transform: translateY(200px); } }
+	@keyframes sceneTwinkle { from { opacity: 0.55; } to { opacity: 1; } }
+	@keyframes sceneSway    { from { transform: translateX(-3%) scale(1.05); } to { transform: translateX(3%) scale(1.1); } }
+	@keyframes sceneSpin    { to { transform: rotate(360deg); } }
+	@keyframes scenePulse   { from { opacity: 0.6; } to { opacity: 1; } }
+	@keyframes sceneSlide   { to { transform: translateX(-600px); } }
+
+	.scene-space {
+		background: radial-gradient(ellipse at 30% 20%, #1b1640, #05040d 70%);
+	}
+	.scene-space::after {   /* a faint cosmic web */
+		background:
+		  radial-gradient(ellipse 40% 12% at 30% 40%, rgba(120, 90, 200, 0.18), transparent),
+		  radial-gradient(ellipse 30% 10% at 70% 65%, rgba(90, 120, 210, 0.15), transparent);
+		animation: sceneSway 40s ease-in-out infinite alternate;
+	}
+	.scene-galaxy {
+		background: radial-gradient(ellipse at 50% 40%, #2a1e4a, #07050f 75%);
+	}
+	.scene-galaxy::after {   /* a slowly turning spiral glow */
+		inset: -40%;
+		background: conic-gradient(from 0deg at 50% 50%,
+		  rgba(200, 170, 255, 0.10), transparent 25%, rgba(200, 170, 255, 0.10) 50%, transparent 75%, rgba(200, 170, 255, 0.10));
+		-webkit-mask: radial-gradient(circle, #000 10%, transparent 45%);
+		mask: radial-gradient(circle, #000 10%, transparent 45%);
+		animation: sceneSpin 180s linear infinite;
+	}
+	.scene-nebula {
+		background: radial-gradient(ellipse at 60% 50%, #1a0f2e, #04030a 80%);
+	}
+	.scene-nebula::after {   /* coloured gas drifting */
+		background:
+		  radial-gradient(ellipse 45% 35% at 30% 35%, rgba(210, 60, 160, 0.30), transparent),
+		  radial-gradient(ellipse 40% 30% at 70% 55%, rgba(40, 170, 190, 0.25), transparent),
+		  radial-gradient(ellipse 30% 25% at 50% 80%, rgba(240, 140, 60, 0.15), transparent);
+		filter: blur(20px);
+		animation: sceneSway 30s ease-in-out infinite alternate;
+	}
+	.scene-disk {
+		background: radial-gradient(circle at 50% 45%, #3a2a10, #0a0604 60%);
+	}
+	.scene-disk::after {   /* a young star with its glowing dust disk */
+		background:
+		  radial-gradient(circle at 50% 45%, rgba(255, 240, 200, 0.55), transparent 6%),
+		  radial-gradient(ellipse 45% 7% at 50% 45%, rgba(255, 180, 90, 0.35), transparent);
+		animation: scenePulse 5s ease-in-out infinite alternate;
+	}
+	.scene-lava {
+		background: linear-gradient(180deg, #1a0504 0%, #3d0b05 55%, #8a2a08 100%);
+	}
+	.scene-lava::before {   /* embers rising */
+		inset: 0 0 -200px 0;
+		background:
+		  radial-gradient(2px 2px at 30px 150px, #ffb347, transparent),
+		  radial-gradient(1.5px 1.5px at 120px 60px, #ff7a1a, transparent),
+		  radial-gradient(2px 2px at 170px 180px, #ffd27a, transparent);
+		background-size: 200px 200px;
+		animation: sceneRise 14s linear infinite;
+	}
+	.scene-lava::after {
+		background: radial-gradient(ellipse 70% 30% at 50% 100%, rgba(255, 110, 20, 0.45), transparent);
+		animation: scenePulse 4s ease-in-out infinite alternate;
+	}
+	.scene-white {   /* a region (or an object without one) that has no scene yet: still to make */
+		background: #ffffff;
+	}
+	.scene-sky {
+		background: linear-gradient(180deg, #24425e 0%, #6b6f78 55%, #b0704a 78%, #2e2522 80%, #1a1513 100%);
+	}
+	.scene-sky::after {   /* haze over the horizon */
+		background: radial-gradient(ellipse 60% 12% at 50% 79%, rgba(255, 190, 130, 0.30), transparent);
+		animation: sceneSway 25s ease-in-out infinite alternate;
+	}
+	.scene-underwater {
+		background: linear-gradient(180deg, #1d6e93 0%, #0e3f62 50%, #05182b 100%);
+	}
+	.scene-underwater::before {   /* soft light from the surface, swaying */
+		inset: -10% -20%;
+		background: radial-gradient(ellipse 50% 35% at 50% 0%, rgba(255, 255, 255, 0.12), transparent);
+		animation: sceneSway 12s ease-in-out infinite alternate;
+	}
+	.scene-underwater::after {   /* bubbles rising */
+		inset: 0 0 -200px 0;
+		background:
+		  radial-gradient(circle 3px at 40px 160px, rgba(255, 255, 255, 0.35), transparent),
+		  radial-gradient(circle 2px at 150px 70px, rgba(255, 255, 255, 0.30), transparent);
+		background-size: 200px 200px;
+		animation: sceneRise 18s linear infinite;
+	}
+	.scene-volcano {
+		background: linear-gradient(180deg, #2a2624 0%, #3b2e28 60%, #4a1c0e 100%);
+	}
+	.scene-volcano::before {   /* ash falling */
+		inset: -200px 0 0 0;
+		background:
+		  radial-gradient(1.5px 1.5px at 50px 40px, rgba(200, 190, 180, 0.5), transparent),
+		  radial-gradient(1px 1px at 160px 120px, rgba(200, 190, 180, 0.4), transparent);
+		background-size: 200px 200px;
+		animation: sceneFall 20s linear infinite;
+	}
+	.scene-volcano::after {
+		background: radial-gradient(ellipse 50% 25% at 50% 100%, rgba(255, 70, 20, 0.40), transparent);
+		animation: scenePulse 3s ease-in-out infinite alternate;
+	}
+	.scene-clouds {
+		background: linear-gradient(180deg, #3d6f99 0%, #5d8db3 50%, #2c4a63 100%);
+	}
+	.scene-clouds::before {   /* clouds drifting sideways */
+		inset: 0 -600px 0 0;
+		background:
+		  radial-gradient(ellipse 120px 40px at 100px 120px, rgba(255, 255, 255, 0.35), transparent),
+		  radial-gradient(ellipse 160px 50px at 380px 240px, rgba(255, 255, 255, 0.28), transparent),
+		  radial-gradient(ellipse 100px 30px at 520px 80px, rgba(255, 255, 255, 0.25), transparent);
+		background-size: 600px 100%;
+		filter: blur(6px);
+		animation: sceneSlide 90s linear infinite;
+	}
+	.scene-ice {
+		background: linear-gradient(180deg, #4d7590 0%, #6f98ad 50%, #2b4555 100%);
+	}
+	.scene-ice::before {   /* snow falling */
+		inset: -200px 0 0 0;
+		background:
+		  radial-gradient(2px 2px at 40px 50px, rgba(255, 255, 255, 0.8), transparent),
+		  radial-gradient(1.5px 1.5px at 130px 140px, rgba(255, 255, 255, 0.7), transparent),
+		  radial-gradient(1px 1px at 180px 30px, rgba(255, 255, 255, 0.6), transparent);
+		background-size: 200px 200px;
+		animation: sceneFall 16s linear infinite;
+	}
+	/* --- Objective scenes (KEY_NODE_OBJECTIVES' scene): physics, the cosmos' end, life, and civilisation --- */
+	.scene-energy {   /* physics: a dark field with a cold pulse */
+		background: radial-gradient(ellipse at 50% 45%, #0f2142, #03060f 70%);
+	}
+	.scene-energy::after {
+		background: radial-gradient(circle at 50% 45%, rgba(110, 190, 255, 0.28), transparent 35%);
+		animation: scenePulse 2.5s ease-in-out infinite alternate;
+	}
+	.scene-blackhole {
+		background: radial-gradient(circle at 50% 45%, #000 0 8%, #120806 20%, #030202 70%);
+	}
+	.scene-blackhole::after {   /* the accretion disk turning around the dark centre */
+		inset: -40%;
+		background: conic-gradient(from 0deg at 50% 50%,
+		  rgba(255, 150, 60, 0.35), rgba(255, 220, 160, 0.10) 25%, rgba(255, 120, 40, 0.35) 50%,
+		  rgba(255, 220, 160, 0.10) 75%, rgba(255, 150, 60, 0.35));
+		-webkit-mask: radial-gradient(circle, transparent 7%, #000 9%, transparent 20%);
+		mask: radial-gradient(circle, transparent 7%, #000 9%, transparent 20%);
+		animation: sceneSpin 40s linear infinite;
+	}
+	.scene-pond {   /* the first life: a warm, murky shallow */
+		background: linear-gradient(180deg, #2f5a46 0%, #1b3b2c 55%, #0b1a12 100%);
+	}
+	.scene-pond::before {   /* specks drifting up */
+		inset: 0 0 -200px 0;
+		background:
+		  radial-gradient(circle 2px at 50px 140px, rgba(190, 240, 170, 0.35), transparent),
+		  radial-gradient(circle 1.5px at 160px 50px, rgba(220, 255, 190, 0.30), transparent);
+		background-size: 200px 200px;
+		animation: sceneRise 26s linear infinite;
+	}
+	.scene-pond::after {
+		background: radial-gradient(ellipse 70% 35% at 50% 0%, rgba(230, 255, 190, 0.18), transparent);
+		animation: scenePulse 6s ease-in-out infinite alternate;
+	}
+	.scene-forest {
+		background: linear-gradient(180deg, #1f4a2c 0%, #14331e 55%, #08140c 100%);
+	}
+	.scene-forest::before {   /* leaves falling */
+		inset: -200px 0 0 0;
+		background:
+		  radial-gradient(ellipse 3px 2px at 40px 60px, rgba(170, 200, 90, 0.6), transparent),
+		  radial-gradient(ellipse 2.5px 1.5px at 150px 150px, rgba(220, 180, 80, 0.5), transparent);
+		background-size: 200px 200px;
+		animation: sceneFall 22s linear infinite;
+	}
+	.scene-forest::after {   /* light through the canopy */
+		background:
+		  radial-gradient(ellipse 20% 30% at 30% 10%, rgba(255, 245, 190, 0.15), transparent),
+		  radial-gradient(ellipse 15% 25% at 70% 5%, rgba(255, 245, 190, 0.12), transparent);
+		animation: sceneSway 20s ease-in-out infinite alternate;
+	}
+	.scene-campfire {   /* the first humans: night, and a fire below */
+		background: linear-gradient(180deg, #0b0d1e 0%, #161320 60%, #2a170d 100%);
+	}
+	.scene-campfire::before {   /* sparks rising */
+		inset: 0 0 -200px 0;
+		background:
+		  radial-gradient(1.5px 1.5px at 90px 170px, #ffb347, transparent),
+		  radial-gradient(1px 1px at 150px 90px, #ffd27a, transparent);
+		background-size: 200px 200px;
+		animation: sceneRise 10s linear infinite;
+	}
+	.scene-campfire::after {
+		background: radial-gradient(ellipse 45% 30% at 50% 100%, rgba(255, 140, 40, 0.40), transparent);
+		animation: scenePulse 1.8s ease-in-out infinite alternate;
+	}
+	.scene-forge {   /* mining and smelting: a dark rock cave with a hot glow */
+		background: linear-gradient(180deg, #17110f 0%, #261914 60%, #3d1c0c 100%);
+	}
+	.scene-forge::before {   /* sparks flying up fast */
+		inset: 0 0 -200px 0;
+		background:
+		  radial-gradient(1.5px 1.5px at 60px 120px, #ffe08a, transparent),
+		  radial-gradient(1px 1px at 140px 40px, #ffa040, transparent),
+		  radial-gradient(1px 1px at 180px 170px, #fff2c0, transparent);
+		background-size: 200px 200px;
+		animation: sceneRise 6s linear infinite;
+	}
+	.scene-forge::after {
+		background: radial-gradient(ellipse 60% 25% at 50% 100%, rgba(255, 120, 30, 0.45), transparent);
+		animation: scenePulse 2.5s ease-in-out infinite alternate;
+	}
+	.scene-fields {   /* farming and villages: dusk over fields */
+		background: linear-gradient(180deg, #2f4c6b 0%, #8a6a5a 45%, #d39a55 60%, #5c4a22 62%, #2a2210 100%);
+	}
+	.scene-fields::before {   /* pollen drifting by */
+		inset: 0 -600px 0 0;
+		background:
+		  radial-gradient(1.5px 1.5px at 80px 300px, rgba(255, 235, 170, 0.6), transparent),
+		  radial-gradient(1px 1px at 330px 380px, rgba(255, 235, 170, 0.5), transparent);
+		background-size: 600px 100%;
+		animation: sceneSlide 70s linear infinite;
+	}
+	.scene-fields::after {   /* the low sun on the horizon */
+		background: radial-gradient(ellipse 35% 12% at 50% 61%, rgba(255, 200, 120, 0.40), transparent);
+		animation: scenePulse 6s ease-in-out infinite alternate;
+	}
+	.scene-city {   /* the city at night */
+		background: linear-gradient(180deg, #0a0f24 0%, #1d1b3c 60%, #0b0a14 100%);
+	}
+	.scene-city::before {   /* lit windows low on the skyline */
+		background:
+		  radial-gradient(1.5px 2px at 20px 30px, rgba(255, 220, 140, 0.8), transparent),
+		  radial-gradient(1.5px 2px at 70px 60px, rgba(255, 230, 170, 0.7), transparent),
+		  radial-gradient(1.5px 2px at 110px 20px, rgba(200, 220, 255, 0.6), transparent);
+		background-size: 140px 80px;
+		-webkit-mask: linear-gradient(180deg, transparent 58%, #000 72%);
+		mask: linear-gradient(180deg, transparent 58%, #000 72%);
+		animation: sceneTwinkle 3s ease-in-out infinite alternate;
+	}
+	.scene-city::after {   /* the glow of the city over the horizon */
+		background: radial-gradient(ellipse 70% 20% at 50% 70%, rgba(255, 150, 200, 0.18), transparent);
+		animation: sceneSway 30s ease-in-out infinite alternate;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.scene::before,
+		.scene::after {
+			animation: none;
+		}
+	}
+	.viewLines {
+		position: absolute;
+		left: 0;
+		top: 0;
+		overflow: visible;
+	}
+	/* every line gets its colour (a fading gradient) and its dashes from drawEdge, which moves them over
+	   when a line changes role */
+	.downLine,
+	.rayLine,
+	.upLine {
+		stroke-width: 2;
+	}
+	.upLines {
+		cursor: pointer;
+	}
+	.upLines:hover .upLine {
+		stroke: #D6AD65 !important;   /* over the gradient set on the line */
+	}
+	.upHit {
+		stroke: transparent;
+		stroke-width: 18;   /* a wide, invisible line so the dashed lines are easy to click */
+	}
+	.dragLine {
+		stroke: #D6AD65;
+		stroke-width: 3;
+		stroke-dasharray: 8 6;
+		animation: dragFlicker 0.6s linear infinite;
+	}
+	@keyframes dragFlicker {
+		0%   { stroke-dashoffset: 0;   opacity: 1; }
+		50%  { opacity: 0.45; }
+		100% { stroke-dashoffset: -28; opacity: 1; }
+	}
+	.bubble {
+		position: absolute;
+		box-sizing: border-box;
+		border-radius: 50%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		background: radial-gradient(circle at 35% 30%, #ffffff, #F0F0ED 55%, #cfcfc8);
+		color: #292B30;
+		border: 2px solid #D6AD65;
+		box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+		cursor: pointer;
+	}
+	.bubble.focus {
+		border-width: 3px;
+	}
+	/* arriving and leaving bubbles and lines fade (see placeBubble, leaveBubble) */
+	.bubble {
+		transition: opacity 0.45s ease;
+	}
+	.viewLines line {
+		transition: opacity 0.45s ease;
+	}
+	.bubble.entering,
+	.bubble.leaving,
+	.viewLines .leavingLine {
+		opacity: 0;
+	}
+	.bubble.leaving,
+	.viewLines .leavingLine,
+	.left-panel.moving .miniBubble {
+		pointer-events: none;   /* no hover info while the view moves */
+	}
+	.bubble.pathHighlight {   /* DEBUG: on the path to the objective; a white gap, then red, inside the bubble */
+		box-shadow: inset 0 0 0 3px white, inset 0 0 0 6px #d32f2f, 0 6px 16px rgba(0, 0, 0, 0.45);
+	}
+	.bubble.dropTarget {
+		box-shadow: 0 0 0 4px rgba(214, 173, 101, 0.6), 0 0 24px 8px rgba(214, 173, 101, 0.5);
+	}
+	.bubbleName {
+		padding: 0 12%;
+		font-weight: 600;
+		line-height: 1.15;
+		overflow-wrap: anywhere;
+	}
+	/* small bubbles around a bubble, at angle --a (see addMiniBubble) */
+	.miniBubble,
+	.debugFire {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: 22px;
+		height: 22px;
+		margin: -11px 0 0 -11px;
+		border-radius: 50%;
+		font-size: 11px;
+		font-weight: bold;
+		line-height: 22px;
+		text-align: center;
+		color: white;
+		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+		/* --d is the bubble's diameter, set in placeBubble */
+		transform: rotate(var(--a)) translateX(calc(var(--d) / 2 + 6px)) rotate(calc(-1 * var(--a)));
+	}
+	.bubble .miniBubble       { color: white; }   /* over the letter colours of the game 3 icons */
+	.miniBubble.iconTimer     { background-color: #00a000; cursor: pointer; }
+	.miniBubble.iconObject    { background-color: #3f8fdf; cursor: pointer; }
+	.miniBubble.iconAura      { background-color: #d32f2f; cursor: pointer; }
+	.miniBubble.iconState     { background-color: #7b1fa2; cursor: pointer; }
+	.miniBubble.iconTransform { background-color: #ff8c00; cursor: pointer; }
+	.miniBubble.iconNamed     { background-color: #00838f; cursor: pointer; }
+	.miniBubble.iconSave      { background-color: #2e7d32; cursor: pointer; font-size: 12px; }
+	.miniBubble.pathHighlight {   /* DEBUG: the button the path to the objective takes; a white gap, then red */
+		box-shadow: 0 0 0 2px white, 0 0 0 4px #d32f2f, 0 2px 4px rgba(0, 0, 0, 0.4);
+	}
+	.miniBubble:hover,
+	.debugFire:hover {
+		filter: brightness(1.2);
+	}
+
+	.right-panel {
+		flex: 1; /* Adjust the ratio for the right side width */
+		background-color: #ddd;
+		padding: 20px;
+		box-sizing: border-box;
+		overflow-y: scroll;
+		z-index: 25;
+	}
+    .first {
+	  display: block;
+	  border: 1px solid white;
+	  background-color: white;
+      position: absolute;
+	  left: 5px;
+	  top: 25px;
+	  color: purple;
+	}
+	.button {
+	  display: block;
+	  border: 1px solid black;
+	  background-color: lightgray;
+      position: relative;
+	  width:100%;
+	  left: 20px;
+	  margin-top: 2px;
+	  margin-bottom: 0px;
+	  color: purple;
+	  z-index: 5;
+    }
+    .buttonLink {	  
+	  text-decoration: None;
+	  vertical-align: top;
+      width: 200px;
+	  margin-top: 3px;
+	  margin-left: 3px;	
+	  color: purple;
+	  font-weight: bold;
+    }
+	.saveLink {
+	  text-decoration: None;	
+	  color: green;
+	  font-weight: bold;
+	  cursor: pointer;
+	}
+	.dropper {
+	  text-decoration: None;
+	  color: white;
+	  background-color: teal;
+	  border-radius: 4px;
+	  font-size: 0.8em;
+	  font-weight: bold;
+	  padding: 1px 6px;
+	  margin-left: 4px;
+	  cursor: copy;
+	}
+	.category {
+	  text-decoration: None;
+	  color: white;
+	  background-color: rgb(133, 74, 40);
+	  border-radius: 4px;
+	  font-size: 0.8em;
+	  font-weight: bold;
+	  padding: 1px 6px;
+	  margin-left: 4px;
+	  cursor: copy;
+	}
+	.label {
+	  text-decoration: None;
+	  color: white;
+	  background-color: rgb(22, 88, 44);
+	  border-radius: 4px;
+	  font-size: 0.8em;
+	  font-weight: bold;
+	  padding: 1px 6px;
+	  margin-left: 4px;
+	  cursor: copy;
+	}
+	.white {
+	  background-color: white;
+	}
+	.yellow {
+	  background-color: yellow;
+	}
+	.orange {
+	  background-color: orange;
+	}
+	.green {
+	  background-color: green;
+	}
+	.blue {
+	  background-color: blue;
+	}
+	.purple {
+	  background-color: purple;
+	}
+	.brown {
+	  background-color: brown; 
+	}
+	.black {
+	  background-color: black; 
+	}
+	.rainbow {
+	  background-color: red;
+	}
+	.leaf {
+	  background-color: white;
+	}
+	.inventoryItem {
+		display: block;
+		margin-top: 3px;
+		margin-left: 3px;	
+		width: fit-content;
+		padding: 10px;
+		border-bottom: 1px solid #ddd;
+		cursor: pointer;
+		touch-action: none;   /* a finger drags the item instead of scrolling the panel */
+	}
+    .inventoryItem:hover {
+        background-color: #f5f5f5;
+	}
+	.inventoryItem.pathHighlight {   /* DEBUG: a target of the path, in the inventory; a white gap, then red */
+		box-shadow: inset 0 0 0 2px white, inset 0 0 0 4px #d32f2f;
+	}
+	.draggable {	
+		background-color: #ddd;
+		width: fit-content;
+		position: fixed;
+		pointer-events: none;
+		z-index: 999;
+		cursor: move;
+		padding: 5px;
+	}
+		.search-container {
+			position: relative;
+			margin-bottom: 10px;
+		}
+		.search-box {
+			display: flex;
+			align-items: center;
+			background: white;
+			border: 1px solid #ccc;
+			border-radius: 4px;
+			padding: 6px 10px;
+		}
+		.search-box input {
+			border: none;
+			outline: none;
+			flex: 1;
+			font-size: 14px;
+			color: #333;
+		}
+		.search-box input::placeholder {
+			color: #999;
+		}
+		.search-icon {
+			margin-right: 6px;
+			color: #999;
+			font-size: 14px;
+		}
+		.search-dropdown {
+			position: absolute;
+			top: 100%;
+			left: 0;
+			right: 0;
+			background: white;
+			border: 1px solid #ccc;
+			border-top: none;
+			border-radius: 0 0 4px 4px;
+			z-index: 100;
+			max-height: 150px;
+			overflow-y: auto;
+			display: none;
+		}
+		.search-dropdown.visible {
+			display: block;
+		}
+		.search-dropdown-item {
+			padding: 8px 10px;
+			cursor: pointer;
+			font-size: 14px;
+			color: #333;
+			border-bottom: 1px solid #eee;
+		}
+		.search-dropdown-item:last-child {
+			border-bottom: none;
+		}
+		.search-dropdown-item:hover {
+			background-color: #f0f0f0;
+		}
+		.infoIcon {
+		  display: inline-block;
+		  width: 1.4em;
+		  height: 1.4em;
+		  line-height: 1.4em;
+		  border-radius: 50%;
+		  background-color: #2b2b2b;
+		  color: white;
+		  font-size: 0.8em;
+		  font-weight: bold;
+		  text-align: center;
+		  margin-left: 4px;
+		  cursor: help;
+		}
+		.infoBox {
+		  display: none;
+		  position: fixed;
+		  z-index: 1000;
+		  max-width: 360px;
+		  padding: 8px 10px;
+		  background-color: white;
+		  color: #222;
+		  border: 1px solid #999;
+		  border-radius: 6px;
+		  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+		  font-size: 13px;
+		}
+		.infoBox.visible {
+		  display: block;
+		}
+		.infoBox.doable {   /* the "A" page's action can be done with what is here plus the inventory */
+		  box-shadow: inset 0 0 0 2px white, inset 0 0 0 4px #2e9d3a, 0 4px 12px rgba(0, 0, 0, 0.25);   /* a white gap, then green */
+		}
+		.infoBox.pathAction {   /* DEBUG: the "A" page's action is on the path to the objective; a white gap, then red */
+		  box-shadow: inset 0 0 0 2px white, inset 0 0 0 4px #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.25);
+		}
+		.infoBox.doable.pathAction {   /* both: red outside, green inside */
+		  box-shadow: inset 0 0 0 2px white, inset 0 0 0 4px #d32f2f, inset 0 0 0 6px white, inset 0 0 0 8px #2e9d3a, 0 4px 12px rgba(0, 0, 0, 0.25);
+		}
+		.infoName {
+		  font-weight: bold;
+		}
+		.infoDefinition {
+		  margin: 4px 0 8px;
+		}
+		.infoNone {
+		  color: #777;
+		}
+		.infoAction {
+		  margin-top: 6px;
+		  font-weight: 600;
+		}
+		.infoBox ul {
+		  margin: 2px 0 4px 16px;
+		  padding: 0;
+		}
+		.infoKind {
+		  color: #555;
+		}
+		/* the "A" box: one action per page, arrows on the sides, page number at the bottom */
+		.infoPager {
+		  width: min(360px, 80vw);   /* fixed, so the box keeps its width from page to page */
+		  display: flex;
+		  align-items: center;
+		  gap: 8px;
+		}
+		.infoPageBody {
+		  flex: 1;
+		  min-width: 0;
+		}
+		.infoArrow {
+		  flex: none;
+		  width: 24px;
+		  height: 24px;
+		  padding: 0;
+		  border: none;
+		  border-radius: 50%;
+		  background: #6e4520;
+		  color: #F0F0ED;
+		  font: inherit;
+		  font-size: 16px;
+		  font-weight: bold;
+		  line-height: 22px;
+		  cursor: pointer;
+		  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+		}
+		.infoArrow:hover {
+		  background: #7f5226;
+		}
+		.infoArrow:disabled {
+		  opacity: 0.3;
+		  cursor: default;
+		}
+		.infoPageNr {
+		  margin-top: 6px;
+		  font-size: 12px;
+		  color: #777;
+		  text-align: center;
+		}
+		.goal {   /* an object the "A" box's action creates that is the current objective */
+		  background-color: #bcdcff;
+		  border-radius: 3px;
+		  padding: 0 2px;
+		}
+		.present {
+		  background-color: #ffe08a;
+		  border-radius: 3px;
+		  padding: 0 2px;
+		}
+		.pathGreen,
+		.pathRed {   /* DEBUG: what the path fills an action's slot with: here (green) or not (red) */
+		  border-radius: 3px;
+		  padding: 0 2px;
+		}
+		.pathGreen { background-color: #b6eab6; }
+		.pathRed   { background-color: #ffc2c2; }
+	  		.infoTimer {
+		  color: #555;
+		  font-size: 12px;
+		  margin-left: 4px;
+		}
+	  		.iconObject {
+		  color: #5fafff; /* stepper.py BLUE (256-color 75) */
+		}
+		.iconTimer {
+		  color: #00cd00; /* stepper.py GREEN (ANSI 32), xterm default */
+		}
+	  		.debugFire {
+		  --a: 180deg; /* left of the bubble, the small bubbles are on the right */
+		  background-color: #00cd00;
+		  cursor: pointer;
+		}
+	  		.iconTransform {
+		  color: #ff8c00;
+		  cursor: pointer;
+		}
+		.iconState {
+		  color: #7b1fa2;
+		  cursor: pointer;
+		}
+		.iconAura {
+		  color: #d32f2f;
+		}
+		.condition {
+		  color: #555;
+		  font-size: 12px;
+		}
+		.zGlow {
+		  animation: zGlow 1s ease-in-out 3 both; /* three pulses, then fully faded */
+		}
+		@keyframes zGlow {
+		  0%   { box-shadow: 0 0 0 0 rgba(255, 200, 60, 0); }
+		  50%  { box-shadow: 0 0 6px 2px rgba(255, 225, 110, 0.95),
+		                     0 0 20px 8px rgba(255, 200, 60, 0.6); }
+		  100% { box-shadow: 0 0 0 0 rgba(255, 200, 60, 0); }
+		}
+		.changeFlash {   /* what a named instance change touched: two pulses (2 s), then as it normally is */
+		  animation: zGlow 1s ease-in-out 2;
+		}
+	  		.liveTimer {
+		  color: #b45309;
+		  font-weight: bold;
+		  margin-left: 6px;
+		}
+
+		/* --- Objective board: fixed over the tree, so the tree's scrolling does not move it --- */
+		.objective-board {
+		  position: fixed;
+		  top: 50px;
+		  right: calc(20% + 50px); /* 20% = the inventory panel's width (flex 1 of 5) */
+		  width: min(250px, 24vw);
+		  z-index: 20;
+		  display: flex;
+		  flex-direction: column;
+		}
+		.wood-plank {
+		  height: auto;
+		  box-sizing: border-box;
+		  padding: 18px 16px;
+		  border-radius: 10px;
+		  background:
+		    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.06) 0 2px, transparent 2px 11px),
+		    linear-gradient(180deg, #a06d3c, #8a5a2c 50%, #9a6636);
+		  box-shadow: inset 0 0 0 3px #5e3b1b, 0 8px 18px rgba(0, 0, 0, 0.45);
+		  display: flex;
+		  align-items: flex-start;
+		}
+		.note {
+		  position: relative;
+		  width: 100%;
+		  box-sizing: border-box;
+		  padding: 28px 14px 14px;
+		  background: #F0F0ED;
+		  color: #292B30;
+		  border-radius: 3px;
+		  box-shadow: 0 6px 12px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.3);
+		  transform: rotate(-1.5deg);
+		}
+		.note-label {
+		  font-size: 12px;
+		  font-weight: bold;
+		  letter-spacing: 0.08em;
+		  text-transform: uppercase;
+		  color: #8a6a2c;
+		  margin-bottom: 8px;
+		}
+		.note-text {
+		  margin: 0;
+		  font-size: 15px;
+		  font-weight: 600;
+		  line-height: 1.45;
+		}
+		.note-completed {   /* shown on a completed objective selected again in the tree */
+		  display: none;
+		  margin-top: 8px;
+		  font-family: "Caveat", cursive;
+		  font-size: 26px;
+		  font-weight: 700;
+		  line-height: 1;
+		  color: #2e8b3e;
+		  transform: rotate(-4deg);
+		}
+		.note.noteCompleted {
+		  box-shadow: inset 0 0 0 3px #3aa14c, 0 6px 12px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.3);
+		}
+		.note.noteCompleted .note-completed {
+		  display: block;
+		}
+		.tack {
+		  position: absolute;
+		  top: -9px;
+		  left: 50%;
+		  width: 18px;
+		  height: 18px;
+		  margin-left: -9px;
+		  border-radius: 50%;
+		  box-shadow: inset -3px -3px 4px rgba(0, 0, 0, 0.35), 0 2px 3px rgba(0, 0, 0, 0.5);
+		  animation: tackColor 4s ease-in-out infinite;
+		}
+		@keyframes tackColor {
+		  0%   { background-color: #d32f2f; }
+		  25%  { background-color: #1e88e5; }
+		  50%  { background-color: #43a047; }
+		  75%  { background-color: #fbc02d; }
+		  100% { background-color: #d32f2f; }
+		}
+		.completed-tab {
+		  align-self: center;
+		  padding: 6px 18px;
+		  border: none;
+		  border-radius: 0 0 8px 8px;
+		  background: #6e4520;
+		  color: #F0F0ED;
+		  font: inherit;
+		  font-size: 13px;
+		  font-weight: bold;
+		  cursor: pointer;
+		  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.35);
+		}
+		.completed-tab:hover {
+		  background: #7f5226;
+		}
+		/* --- Objective tree: a full screen over the game, with the scene of the selected objective --- */
+		.tree-layer {
+		  position: fixed;
+		  inset: 0;
+		  z-index: 30;
+		  overflow: hidden;
+		  isolation: isolate;   /* the scenes (z-index -1) stay above its background */
+		  background-color: black;
+		  user-select: none;
+		  cursor: grab;
+		}
+		.tree-layer[hidden] {
+		  display: none;
+		}
+		.tree-world {
+		  position: absolute;
+		  left: 0;
+		  top: 0;
+		  transform-origin: 0 0;   /* treePan is where universe sits on screen (see applyTreeView) */
+		}
+		.treeLines {
+		  position: absolute;
+		  left: 0;
+		  top: 0;
+		  width: 1px;
+		  height: 1px;
+		  overflow: visible;
+		}
+		.treeLine {
+		  stroke-width: 2;
+		  transition: opacity 0.45s ease;
+		}
+		.treeLine.entering {
+		  opacity: 0;
+		}
+		.bubble.treeBubble {
+		  font-size: 12px;
+		  cursor: inherit;
+		}
+		.bubble.treeBubble.treeOpen {
+		  cursor: pointer;
+		}
+		.bubble.treeBubble.treeAction {   /* an action objective: the "A" above the name, both centred */
+		  flex-direction: column;
+		}
+		.treeBubble .miniBubble.treeActionIcon {
+		  position: static;
+		  flex: none;
+		  width: 16px;
+		  height: 16px;
+		  margin: 0 0 3px;
+		  font-size: 9px;
+		  line-height: 16px;
+		  transform: none;
+		  cursor: inherit;
+		}
+		.bubble.treeBubble.treeSelected {   /* as the info box of a doable action: a white gap, then red */
+		  box-shadow: inset 0 0 0 2px white, inset 0 0 0 4px #d32f2f, 0 6px 16px rgba(0, 0, 0, 0.45);
+		}
+		.tree-back {
+		  position: absolute;
+		  top: 50px;
+		  right: 50px;
+		  border-radius: 8px;
+		}
+		.tree-focus {   /* left of "Back to the game" */
+		  position: absolute;
+		  top: 50px;
+		  right: 220px;
+		  border-radius: 8px;
+		}
+		.tree-all {   /* DEBUG: below "Back to the game" */
+		  position: absolute;
+		  top: 100px;
+		  right: 50px;
+		  border-radius: 8px;
+		}
+
+		/* --- Intro card: shown on load, covers the game; any click or tap closes it (see setupIntro) --- */
+		.intro-layer {
+		  position: fixed;
+		  inset: 0;
+		  z-index: 50;
+		  display: flex;
+		  align-items: center;
+		  justify-content: center;
+		  background: rgba(0, 0, 0, 0.6);
+		  cursor: pointer;
+		}
+		.intro-layer[hidden] {
+		  display: none;
+		}
+		.intro-card {
+		  width: min(460px, 90vw);
+		  max-height: 90vh;
+		  overflow-y: auto;
+		  box-sizing: border-box;
+		  padding: 22px 24px 16px;
+		  background: #F0F0ED;
+		  color: #292B30;
+		  border: 2px solid #D6AD65;
+		  border-radius: 14px;
+		  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 24px 4px rgba(214, 173, 101, 0.35);
+		  font-size: 14px;
+		  line-height: 1.4;
+		}
+		.intro-title {
+		  font-size: 13px;
+		  font-weight: bold;
+		  letter-spacing: 0.08em;
+		  text-transform: uppercase;
+		  color: #8a6a2c;
+		  text-align: center;
+		}
+		.intro-lead {
+		  margin: 6px 0 12px;
+		  font-size: 16px;
+		  font-weight: 600;
+		  text-align: center;
+		}
+		.intro-row {
+		  display: flex;
+		  align-items: center;
+		  gap: 12px;
+		  padding: 8px 0;
+		  border-top: 1px solid #D6AD65;
+		}
+		.intro-row p {
+		  margin: 0;
+		}
+		.intro-row b {
+		  display: block;
+		}
+		.intro-icon.miniBubble {   /* the game's small bubbles, placed in the text instead of around a bubble */
+		  position: relative;
+		  left: auto;
+		  top: auto;
+		  flex: none;
+		  margin: 0;
+		  transform: none;
+		  color: white;   /* over the letter colours of the info box (.iconObject, .iconTimer, ...) */
+		}
+		.intro-pic {   /* a tiny drawing: a parent bubble, its children, and a pointer */
+		  position: relative;
+		  flex: none;
+		  width: 64px;
+		  height: 52px;
+		}
+		.intro-pic .dot {
+		  position: absolute;
+		  box-sizing: border-box;
+		  border-radius: 50%;
+		  background: radial-gradient(circle at 35% 30%, #ffffff, #F0F0ED 55%, #cfcfc8);
+		  border: 2px solid #D6AD65;
+		  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+		}
+		.intro-pic svg {
+		  position: absolute;
+		  inset: 0;
+		}
+		.intro-pic .pointer {
+		  position: absolute;
+		  font-size: 16px;
+		}
+		.intro-pic .item {   /* an inventory item */
+		  position: absolute;
+		  padding: 1px 4px;
+		  border-radius: 3px;
+		  background: #6e4520;
+		  color: #F0F0ED;
+		  font-size: 9px;
+		}
+		.intro-hint {
+		  margin: 10px 0 0;
+		  font-size: 12px;
+		  color: #777;
+		  text-align: center;
+		}
+
+		/* --- Reward popup: pointer-events none, so the tree stays usable; any click dismisses it --- */
+		.reward-layer {
+		  position: fixed;
+		  inset: 0;
+		  z-index: 40;
+		  display: flex;
+		  align-items: center;
+		  justify-content: center;
+		  pointer-events: none;
+		  overflow: hidden;
+		}
+		.reward-layer[hidden] {
+		  display: none;
+		}
+		.reward-glow,
+		.particle,
+		.spark {
+		  position: absolute;
+		  opacity: 0;
+		}
+		.reward-glow {
+		  left: 50%;
+		  top: 50%;
+		  width: 560px;
+		  height: 560px;
+		  margin: -280px 0 0 -280px;
+		  border-radius: 50%;
+		  background: radial-gradient(circle, rgba(214, 173, 101, 0.45), rgba(214, 173, 101, 0) 70%);
+		}
+		.particle {
+		  bottom: -12px;
+		  width: 6px;
+		  height: 6px;
+		  border-radius: 50%;
+		  background: #f3d27a;
+		  box-shadow: 0 0 6px 2px rgba(243, 210, 122, 0.6);
+		}
+		.reward-card {
+		  position: relative;
+		  width: min(380px, 80vw);
+		  box-sizing: border-box;
+		  padding: 26px 24px 18px;
+		  text-align: center;
+		  background: #F0F0ED;
+		  color: #292B30;
+		  border: 2px solid #D6AD65;
+		  border-radius: 14px;
+		  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 24px 4px rgba(214, 173, 101, 0.35);
+		}
+		.reward-card::after {
+		  content: "";
+		  position: absolute;
+		  inset: -2px;
+		  border-radius: 16px;
+		  padding: 2px;
+		  background: linear-gradient(110deg, transparent 35%, #fff3c4 50%, transparent 65%) no-repeat;
+		  background-size: 250% 100%;
+		  background-position: 150% 0;
+		  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+		  -webkit-mask-composite: xor;
+		  mask-composite: exclude;
+		  pointer-events: none;
+		  opacity: 0;
+		}
+		.reward-badge {
+		  position: relative;
+		  width: 56px;
+		  height: 56px;
+		  margin: 0 auto 10px;
+		}
+		.reward-ring {
+		  position: absolute;
+		  inset: 0;
+		  border: 3px solid #D6AD65;
+		  border-radius: 50%;
+		  opacity: 0;
+		}
+		.reward-check {
+		  position: absolute;
+		  inset: 0;
+		  width: 100%;
+		  height: 100%;
+		}
+		.reward-title {
+		  font-size: 13px;
+		  font-weight: bold;
+		  letter-spacing: 0.08em;
+		  text-transform: uppercase;
+		  color: #8a6a2c;
+		}
+		.reward-sentence {
+		  margin: 6px 0 10px;
+		  font-size: 17px;
+		  font-weight: 600;
+		}
+		.reward-objects-label {
+		  font-size: 12px;
+		  color: #666;
+		}
+		.reward-objects {
+		  list-style: none;
+		  margin: 4px 0 10px;
+		  padding: 0;
+		}
+		.reward-objects li {
+		  display: inline-block;
+		  margin: 2px;
+		  padding: 2px 8px;
+		  border-radius: 4px;
+		  background: #6e4520;
+		  color: #F0F0ED;
+		  font-size: 13px;
+		}
+		.reward-hint {
+		  margin: 0;
+		  font-size: 12px;
+		  color: #777;
+		}
+
+		/* Animation runs only while the layer has the "playing" class (re-added on each reward). */
+		.reward-layer.playing .reward-glow {
+		  animation: rewardGlow 1.5s ease-out both;
+		}
+		.reward-layer.playing .reward-card {
+		  animation: rewardIn 350ms ease-out both;
+		}
+		.reward-layer.playing .reward-card::after {
+		  animation: borderSweep 1.2s ease-out 0.2s both;
+		}
+		.reward-layer.playing .reward-ring {
+		  animation: ringOut 900ms ease-out 0.05s both;
+		}
+		.reward-layer.playing .check-circle {
+		  stroke-dasharray: 151;
+		  stroke-dashoffset: 151;
+		  animation: drawCircle 500ms ease-out 0.1s forwards;
+		}
+		.reward-layer.playing .check-mark {
+		  stroke-dasharray: 36;
+		  stroke-dashoffset: 36;
+		  animation: drawCheck 350ms ease-out 0.5s forwards;
+		}
+		.reward-layer.playing .reward-text {
+		  animation: fadeIn 400ms ease-out 0.15s both;
+		}
+		.reward-layer.playing .particle {
+		  animation: particleDrift 1.5s ease-out both;
+		}
+		.reward-layer.playing .spark {
+		  animation: sparkle 800ms ease-out both;
+		}
+		@keyframes rewardGlow {
+		  0%   { opacity: 0; transform: scale(0.6); }
+		  30%  { opacity: 1; transform: scale(1); }
+		  100% { opacity: 0; transform: scale(1.15); }
+		}
+		@keyframes rewardIn {
+		  from { opacity: 0; transform: scale(0.96); }
+		  to   { opacity: 1; transform: scale(1); }
+		}
+		@keyframes borderSweep {
+		  0%   { background-position: 150% 0; opacity: 1; }
+		  90%  { opacity: 1; }
+		  100% { background-position: -50% 0; opacity: 0; }
+		}
+		@keyframes ringOut {
+		  0%   { opacity: 0.9; transform: scale(0.4); }
+		  100% { opacity: 0; transform: scale(2.2); }
+		}
+		@keyframes drawCircle {
+		  to { stroke-dashoffset: 0; }
+		}
+		@keyframes drawCheck {
+		  to { stroke-dashoffset: 0; }
+		}
+		@keyframes fadeIn {
+		  from { opacity: 0; }
+		  to   { opacity: 1; }
+		}
+		@keyframes particleDrift {
+		  0%   { opacity: 0; transform: translateY(0); }
+		  20%  { opacity: 0.9; }
+		  100% { opacity: 0; transform: translateY(-45vh); }
+		}
+		@keyframes sparkle {
+		  0%   { opacity: 0; transform: scale(0.2) rotate(0deg); }
+		  40%  { opacity: 1; transform: scale(1) rotate(45deg); }
+		  100% { opacity: 0; transform: scale(0.4) rotate(90deg); }
+		}
+		.spark {
+		  width: 7px;
+		  height: 7px;
+		  background: #ffe08a;
+		  transform: rotate(45deg);
+		  box-shadow: 0 0 6px 2px rgba(255, 210, 120, 0.7);
+		}
+		@media (prefers-reduced-motion: reduce) {
+		  .reward-layer.playing * {
+		    animation: none !important;
+		  }
+		  .reward-layer.playing .reward-glow,
+		  .reward-layer.playing .particle,
+		  .reward-layer.playing .spark,
+		  .reward-layer.playing .reward-ring {
+		    display: none;
+		  }
+		}
+	  </style>
+</head>
+<body>
+
+	<div id="base" class="left-panel"></div>
+    <div class="right-panel">
+            <!-- Search box at top of inventory -->
+            <div class="search-container">
+                <div class="search-box">
+                    <span class="search-icon">🔍</span>
+                    <input type="text" id="searchInput" placeholder="Search" autocomplete="off" />
+                </div>
+                <div id="searchDropdown" class="search-dropdown"></div>
+            </div>
+            <!-- Content for the right side -->
+            <div id="inventory" class="inventory">INVENTORY</div>
+    	</div>
+
+	<!-- Objective board: a fixed overlay, so it stays put while the tree (#base) scrolls underneath -->
+	<div id="objectiveBoard" class="objective-board">
+		<div class="wood-plank">
+			<div id="objectiveNote" class="note">
+				<span class="tack" aria-hidden="true"></span>
+				<div class="note-label">Objective</div>
+				<p id="objectiveText" class="note-text">Loading...</p>
+				<div class="note-completed">Completed</div>
+			</div>
+		</div>
+		<button id="completedTab" class="completed-tab" type="button">Completed (<span id="completedCount">0</span>)</button>
+		<button id="howToPlay" class="completed-tab" type="button">How to play</button>
+		<button id="skipObjective" class="completed-tab" type="button" hidden>Skip objective</button>
+		<button id="difficulty" class="completed-tab" type="button">Normal</button>
+	</div>
+
+	<!-- Objective tree: opened by the "Completed" button (see openTree); drag to move it -->
+	<div id="treeLayer" class="tree-layer" hidden>
+		<div id="treeWorld" class="tree-world"></div>
+		<button id="treeBack" class="completed-tab tree-back" type="button">Back to the game</button>
+		<button id="treeShowAll" class="completed-tab tree-all" type="button" hidden>Show all objectives</button>
+		<button id="treeFocus" class="completed-tab tree-focus" type="button">Focus</button>
+	</div>
+
+	<!-- Intro card: open on load; any click or tap closes it (see setupIntro) -->
+	<div id="introLayer" class="intro-layer">
+		<div class="intro-card">
+			<div class="intro-title">Objective</div>
+			<p class="intro-lead">Starting from the universe, how much can you create?</p>
+			<p style="margin: 0 0 10px; text-align: center">Complete objectives to find your way through the world.</p>
+			<p style="margin: 0 0 10px; text-align: center">Complete an objective by clicking on it in the game. It will unlock new items and new paths.</p>
+
+			<div class="intro-row">
+				<div class="intro-pic" aria-hidden="true">
+					<svg viewBox="0 0 64 52"><line x1="32" y1="12" x2="12" y2="40" stroke="#D6AD65" stroke-width="1.5"/><line x1="32" y1="12" x2="32" y2="42" stroke="#D6AD65" stroke-width="1.5"/><line x1="32" y1="12" x2="52" y2="40" stroke="#D6AD65" stroke-width="1.5"/></svg>
+					<span class="dot" style="left: 22px; top: 2px; width: 20px; height: 20px"></span>
+					<span class="dot" style="left: 5px; top: 34px; width: 14px; height: 14px"></span>
+					<span class="dot" style="left: 25px; top: 36px; width: 14px; height: 14px"></span>
+					<span class="dot" style="left: 45px; top: 34px; width: 14px; height: 14px"></span>
+					<span class="pointer" style="left: 34px; top: 34px">👆</span>
+				</div>
+				<p><b>The world is bubbles</b>Everything sits inside something bigger. Click the parent to go up, or one of its children to go in.</p>
+			</div>
+
+			<div class="intro-row">
+				<span class="miniBubble iconObject intro-icon">O</span>
+				<p><b>Objects</b>Hover to read what something is. Try to learn something!</p>
+			</div>
+
+			<div class="intro-row">
+				<span class="miniBubble iconTimer intro-icon">A</span>
+				<p><b>Actions</b>Put bubbles in the right composition and they transform into something new.</p>
+			</div>
+
+			<div class="intro-row">
+				<span class="miniBubble iconAura intro-icon">E</span>
+				<p><b>Environment</b>Objects shape the physics around them: they heat, cool or press on their surroundings. Some actions only happen when these conditions are right.</p>
+			</div>
+
+			<div class="intro-row">
+				<span class="miniBubble iconTransform intro-icon">S</span>
+				<p><b>Specify</b>Narrow a concept down, at random.</p>
+			</div>
+
+			<div class="intro-row">
+				<span class="miniBubble iconNamed intro-icon">N</span>
+				<p><b>Named instances</b>Unlock famous, one-of-a-kind instances, and do stuff with them.</p>
+			</div>
+
+			<div class="intro-row">
+				<span class="miniBubble iconSave intro-icon">💾</span>
+				<div class="intro-pic" aria-hidden="true">
+					<svg viewBox="0 0 64 52"><line x1="14" y1="16" x2="46" y2="30" stroke="#D6AD65" stroke-width="1.5" stroke-dasharray="3 2"/></svg>
+					<span class="dot" style="left: 38px; top: 20px; width: 22px; height: 22px"></span>
+					<span class="item" style="left: 0; top: 8px">item</span>
+					<span class="pointer" style="left: 4px; top: 16px">👆</span>
+				</div>
+				<p><b>Save</b>Save to your inventory, then drag it onto a bubble to use it later.</p>
+			</div>
+
+			<p class="intro-hint">Click anywhere to close</p>
+		</div>
+	</div>
+
+	<!-- Reward popup: pass-through, so it covers only the card; any click anywhere dismisses it -->
+	<div id="rewardLayer" class="reward-layer" hidden>
+		<div class="reward-glow"></div>
+		<span class="particle" style="left: 12%; animation-delay: 0s"></span>
+		<span class="particle" style="left: 28%; animation-delay: 0.15s"></span>
+		<span class="particle" style="left: 46%; animation-delay: 0.05s"></span>
+		<span class="particle" style="left: 62%; animation-delay: 0.25s"></span>
+		<span class="particle" style="left: 80%; animation-delay: 0.1s"></span>
+		<span class="particle" style="left: 92%; animation-delay: 0.2s"></span>
+		<div class="reward-card">
+			<span class="spark" style="left: 8%; top: 10%; animation-delay: 0.6s"></span>
+			<span class="spark" style="left: 86%; top: 22%; animation-delay: 0.75s"></span>
+			<span class="spark" style="left: 70%; top: 84%; animation-delay: 0.9s"></span>
+			<div class="reward-badge">
+				<div class="reward-ring"></div>
+				<svg class="reward-check" viewBox="0 0 56 56" aria-hidden="true">
+					<circle class="check-circle" cx="28" cy="28" r="24" fill="none" stroke="#D6AD65" stroke-width="3"/>
+					<path class="check-mark" d="M17 29 L25 37 L40 20" fill="none" stroke="#292B30" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+				</svg>
+			</div>
+			<div class="reward-text">
+				<div class="reward-title">Objective complete</div>
+				<p id="rewardSentence" class="reward-sentence"></p>
+				<div class="reward-objects-label">Created</div>
+				<ul id="rewardObjects" class="reward-objects"></ul>
+				<p class="reward-hint">Click anywhere to continue</p>
+			</div>
+		</div>
+	</div>
+
+</body>
+</html>

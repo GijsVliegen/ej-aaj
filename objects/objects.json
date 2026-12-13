@@ -8,7 +8,8 @@
     },
     "games": {
         "children": [
-            { "type": "game", "content": "<a href=games/Objective_2/ObjectiveHTML.html target=\"_blank\">Objective 2</a>"}
+            { "type": "game", "content": "<a href=games/Objective_2/ObjectiveHTML.html target=\"_blank\">Objective 2</a>"},
+            { "type": "game", "content": "<a href=games/Objective_4/ObjectiveHTML.html target=\"_blank\">Objective 4</a>"}
         ]
     },
     "blog": {
